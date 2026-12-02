@@ -169,6 +169,19 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun startServer(): String = launchServer()
 
+        @JavascriptInterface fun startRuntime(): String {
+            return try {
+                startForegroundService(Intent(this@MainActivity, RuntimeService::class.java))
+                ""
+            } catch (e: Exception) {
+                "Gagal menyalakan runtime: ${e.message}"
+            }
+        }
+
+        @JavascriptInterface fun runtimeLog(): String = RuntimeService.tail(this@MainActivity, 20000)
+
+        @JavascriptInterface fun runtimeReady(): Boolean = Bootstrap.ready(this@MainActivity)
+
         @JavascriptInterface fun pickFile() {
             runOnUiThread { pick() }
         }

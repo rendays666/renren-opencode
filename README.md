@@ -1,48 +1,45 @@
 # Renren OpenCode
 
-APK Android ringan untuk memakai **opencode** yang berjalan di Ubuntu (proot-distro) di Termux.
-Satu ikon: chat ala Claude + tab terminal, tanpa perlu ngetik command.
+Satu APK untuk memakai **opencode** di Android. Tidak perlu install Termux, tidak perlu
+setting apa pun selain menekan tombol pertama kali.
 
-## Isi
-
-- `app/` — aplikasi Android (Kotlin, WebView, tanpa dependency AndroidX).
-- `app/src/main/assets/index.html` — UI chat: streaming, blok kode + tombol salin, lampiran gambar/file.
-- `.github/workflows/build.yml` — build APK otomatis dan unggah ke Release `latest`.
-
-## Cara pakai
-
-1. **Termux dari F-Droid** (jangan dari Play Store).
-2. Sekali saja di Termux:
-   ```sh
-   pkg install proot-distro tmux
-   termux-setup-storage
-   echo 'allow-external-apps=true' >> ~/.termux/termux.properties
-   ```
-   Lalu tutup-tutup Termux (force stop) supaya setelan aktif.
-3. Pastikan Ubuntu + opencode sudah ada:
-   ```sh
-   proot-distro login ubuntu
-   opencode --version
-   ```
-4. Opsional, untuk tab Terminal di dalam aplikasi:
-   ```sh
-   proot-distro login ubuntu -- bash -lc 'apt-get update && apt-get install -y ttyd'
-   ```
-5. Ambil APK dari halaman **Releases** repo ini, install, buka aplikasi.
-6. Ketuk **Nyalakan server** pada layar kosong. Tunggu sampai titik hijau menyala.
-
-Aplikasi akan mengirim perintah ke Termux (`RUN_COMMAND`) untuk menjalankan:
+## Cara kerja
 
 ```
-opencode serve --hostname 127.0.0.1 --port 4097 --cors https://appassets.androidplatform.net
+APK (applicationId com.renren, targetSdk 28)
+ ├─ UI chat ala Claude (WebView) + tab terminal
+ ├─ Foreground service + wake lock
+ └─ Bootstrap Termux yang sudah di-relokasi ke package ini
+      └─ proot-distro → Ubuntu
+           └─ opencode serve di 127.0.0.1:4097
 ```
 
-di dalam Ubuntu, lewat sesi `tmux` bernama `renren`.
+Bootstrap Termux resmi memakai path `/data/data/com.termux/files/usr`. Script
+`scripts/relocate.py` mengganti `com.termux` menjadi `com.renren` (panjang sama,
+aman untuk binary ELF) saat build, jadi binary Termux berjalan di package ini
+tanpa mengganggu Termux yang sudah terpasang.
 
-## Catatan
+## Pertama kali buka
 
-- APK ditandatangani debug. Untuk update, uninstall dulu versi lama.
-- Password server dibuat acak di perangkat dan hanya tersimpan di app + proses server lokal.
-- Terminal memakai `ttyd` di `127.0.0.1:7681` dengan base path acak, hanya bisa diakses dari perangkat itu.
-- Server hanya mendengarkan `127.0.0.1`, tidak terbuka ke jaringan.
-- Kalau tombol nyala server tidak bereaksi: cek `allow-external-apps=true`, lalu restart Termux.
+1. Buka aplikasi. Runtime disiapkan otomatis, log tampil di layar.
+2. Unduhan pertama: paket Termux, rootfs Ubuntu, lalu opencode.
+3. Setelah server hidup, chat siap dipakai.
+
+APK ~35 MB. Unduhan pertama ~150 MB.
+
+## Batasan
+
+- `targetSdk 28` wajib, supaya binary bisa dieksekusi dari folder aplikasi.
+  Konsekuensinya APK ini hanya untuk sideload, tidak bisa ke Play Store.
+- APK ditandatangani debug; update perlu uninstall dulu.
+- Terminal memakai `ttyd` di `127.0.0.1:7681` dengan base path acak.
+- Server hanya mendengarkan `127.0.0.1`.
+
+## Build
+
+GitHub Actions (`.github/workflows/build.yml`):
+
+1. unduh bootstrap Termux aarch64,
+2. relokasi ke `com.renren`,
+3. `gradle :app:assembleDebug`,
+4. unggah ke Release `latest`.

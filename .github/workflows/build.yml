@@ -23,6 +23,11 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Prepare bootstrap
+        run: |
+          curl -sL -o /tmp/bootstrap.zip "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.11.29-r1%2Bapt.android-7/bootstrap-aarch64.zip"
+          python3 scripts/relocate.py /tmp/bootstrap.zip app/src/main/assets/bootstrap.zip com.termux com.renren
+
       - name: Build debug APK
         run: gradle :app:assembleDebug --no-daemon
 

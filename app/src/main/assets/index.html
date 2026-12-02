@@ -148,6 +148,21 @@
   .tool { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
   .tool .spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp 1s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
+  #setup {
+    position: fixed; inset: 0; z-index: 12; background: var(--bg); display: none;
+    flex-direction: column; padding: 18px;
+    padding-top: calc(18px + env(safe-area-inset-top));
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  #setup.show { display: flex; }
+  #setup h2 { margin: 4px 0 4px; font-size: 18px; }
+  #setupMsg { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  #setupLog {
+    flex: 1; overflow: auto; background: #1f1e1d; color: #e8e4dc;
+    border-radius: 12px; padding: 10px; margin: 0;
+    font: 11px/1.5 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap;
+  }
+  #setup .actions { display: flex; gap: 8px; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -206,6 +221,15 @@
       <button class="ghost" id="permAlways">Selalu</button>
       <button class="primary" id="permOnce">Izinkan</button>
     </div>
+  </div>
+</div>
+
+<div id="setup">
+  <h2>Menyiapkan Renren OpenCode</h2>
+  <div id="setupMsg">Pertama kali butuh beberapa menit dan koneksi internet.</div>
+  <pre id="setupLog"></pre>
+  <div class="actions">
+    <button class="primary" id="setupStart">Mulai / Coba lagi</button>
   </div>
 </div>
 
@@ -436,28 +460,52 @@
       state.connected = false;
       dot.classList.remove('on');
       hint.textContent = 'Server belum hidup.';
-      renderAll();
+      if (hasBridge && !setupTimer) startEmbedded();
+      else renderAll();
     });
   }
 
-  function boot() {
+  var setupTimer = null;
+
+  function showSetup(msg) {
+    $('setup').classList.add('show');
+    if (msg) $('setupMsg').textContent = msg;
+  }
+
+  function hideSetup() {
+    $('setup').classList.remove('show');
+  }
+
+  function startEmbedded() {
     if (!hasBridge) { toast('Hanya tersedia di aplikasi Android'); return; }
-    hint.textContent = 'Menyalakan server...';
-    var err = Android.startServer();
-    if (err) { hint.textContent = err; return; }
-    var tries = 0;
-    var timer = setInterval(function () {
-      tries++;
-      api('/api/info').then(function () {
-        clearInterval(timer);
-        connect();
-      }).catch(function () {
-        if (tries > 45) {
-          clearInterval(timer);
-          hint.textContent = 'Server tidak merespons. Buka Termux, cek allow-external-apps.';
+    showSetup('Menyiapkan runtime...');
+    try {
+      var err = Android.startRuntime();
+      if (err) $('setupMsg').textContent = err;
+    } catch (e) {
+      $('setupMsg').textContent = String(e);
+    }
+    if (setupTimer) clearInterval(setupTimer);
+    setupTimer = setInterval(function () {
+      try {
+        var lg = Android.runtimeLog();
+        var box = $('setupLog');
+        if (lg && lg !== box.textContent) {
+          box.textContent = lg;
+          box.scrollTop = box.scrollHeight;
         }
-      });
-    }, 2000);
+      } catch (e) {}
+      api('/api/info').then(function () {
+        clearInterval(setupTimer);
+        setupTimer = null;
+        hideSetup();
+        connect();
+      }).catch(function () {});
+    }, 1500);
+  }
+
+  function boot() {
+    startEmbedded();
   }
 
   function loadSessions() {
@@ -746,6 +794,7 @@
   $('permOnce').addEventListener('click', function () { replyPerm('once'); });
   $('permAlways').addEventListener('click', function () { replyPerm('always'); });
   $('permReject').addEventListener('click', function () { replyPerm('reject'); });
+  $('setupStart').addEventListener('click', function () { startEmbedded(); });
 
   /* ---------- boot ---------- */
 
