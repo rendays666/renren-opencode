@@ -23,12 +23,38 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Version
+        run: |
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=2.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+
+      - name: Prepare keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "$v secret belum diisi" >&2
+              exit 1
+            fi
+          done
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/renren.jks"
+          test -s "$RUNNER_TEMP/renren.jks"
+
       - name: Prepare bootstrap
         run: |
           curl -sL -o /tmp/bootstrap.zip "https://github.com/termux/termux-packages/releases/download/bootstrap-2026.11.29-r1%2Bapt.android-7/bootstrap-aarch64.zip"
           python3 scripts/relocate.py /tmp/bootstrap.zip app/src/main/assets/bootstrap.zip com.termux com.renren
 
       - name: Build debug APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/renren.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle :app:assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
@@ -39,8 +65,10 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Renren OpenCode (latest)
-          body: APK debug terbaru, dibangun otomatis dari commit ${{ github.sha }}.
+          tag_name: v2.0.${{ github.run_number }}
+          name: Renren OpenCode v2.0.${{ github.run_number }}
+          body: |
+            APK debug terbaru, dibangun otomatis dari commit ${{ github.sha }}.
+            versionCode: ${{ env.VERSION_CODE }}
           files: app/build/outputs/apk/debug/app-debug.apk
           make_latest: true

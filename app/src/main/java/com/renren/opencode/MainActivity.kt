@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Base64
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -38,7 +39,7 @@ class MainActivity : Activity() {
 
         web = WebView(this)
         setContentView(web)
-        WebView.setWebContentsDebuggingEnabled(true)
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
@@ -229,6 +230,10 @@ class MainActivity : Activity() {
         @JavascriptInterface fun hasImportFile(): Boolean =
             Bootstrap.findImport(this@MainActivity) != null
 
+        @JavascriptInterface fun hasStoragePermission(): Boolean =
+            checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+
         @JavascriptInterface fun pickRootfs() {
             runOnUiThread {
                 try {
@@ -263,6 +268,44 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun toast(msg: String) {
             runOnUiThread { toast(msg) }
+        }
+
+        @JavascriptInterface fun timing(label: String, ms: Long) {
+            RuntimeService.append(this@MainActivity, "[timing] $label ${ms}ms")
+        }
+
+        @JavascriptInterface fun requestBatteryExemption() {
+            runOnUiThread {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (e: Exception) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    } catch (e2: Exception) {
+                        toast("Pengaturan baterai tidak tersedia")
+                    }
+                }
+            }
+        }
+
+        @JavascriptInterface fun openReleases() {
+            runOnUiThread {
+                try {
+                    startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/rendays666/renren-opencode/releases/latest")
+                        )
+                    )
+                } catch (e: Exception) {
+                    toast("Browser tidak tersedia")
+                }
+            }
         }
     }
 }

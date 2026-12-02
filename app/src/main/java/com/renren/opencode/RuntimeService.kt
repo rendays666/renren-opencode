@@ -44,6 +44,7 @@ class RuntimeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        append(this, "[timing] service start")
         startForeground(1, notification())
         if (active) return START_STICKY
         active = true
@@ -78,31 +79,24 @@ class RuntimeService : Service() {
 
     private fun pipeline() {
         val ctx = this
+        val t0 = System.currentTimeMillis()
         val log = { s: String -> append(ctx, s) }
         val progress = { p: Int, m: String -> setProgress(p, m) }
+        val elapsed = { System.currentTimeMillis() - t0 }
         try {
+            log("[timing] pipeline start")
             if (!Bootstrap.ensure(ctx, log, progress)) {
                 progress(0, "Runtime gagal disiapkan")
                 return
             }
+            log("[timing] bootstrap ready ${elapsed()}ms")
 
-            if (!Bootstrap.rootfsDir(ctx).exists()) {
-                val src = Bootstrap.findImport(ctx)
-                if (src != null) {
-                    progress(10, "Mengimpor rootfs")
-                    val dst = File(Bootstrap.home(ctx), "rootfs.tar")
-                    dst.parentFile?.mkdirs()
-                    val ok = Bootstrap.copyWithProgress(src, dst) { pct ->
-                        progress(10 + pct * 28 / 100, "Mengimpor rootfs $pct%")
-                    }
-                    if (!ok) {
-                        dst.delete()
-                        progress(0, "File impor tidak terbaca")
-                        return
-                    }
-                    log("import dari ${src.absolutePath}")
-                }
+            val importSrc = if (!Bootstrap.rootfsDir(ctx).exists()) Bootstrap.findImport(ctx) else null
+            if (importSrc != null) {
+                progress(10, "Mengimpor rootfs")
+                log("import dari ${importSrc.absolutePath}")
             }
+            log("[timing] rootfs ready ${elapsed()}ms")
 
             val prefs = getSharedPreferences("renren", MODE_PRIVATE)
             val pw = prefs.getString("password", "") ?: ""
@@ -128,7 +122,9 @@ class RuntimeService : Service() {
             env["ANDROID_ROOT"] = "/system"
             env["TERM"] = "xterm-256color"
             env["LANG"] = "en_US.UTF-8"
+            if (importSrc != null) env["ROOTFS_SRC"] = importSrc.absolutePath
 
+            log("[timing] process start ${elapsed()}ms")
             val p = pb.start()
             p.inputStream.bufferedReader().forEachLine { line ->
                 if (line.startsWith("@@P ")) {

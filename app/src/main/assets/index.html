@@ -213,6 +213,11 @@
     <button class="ghost" id="saveSettings">Simpan</button>
     <button class="ghost" id="closeSettings">Tutup</button>
   </div>
+  <div class="actions" style="margin-top:8px">
+    <button class="ghost" id="batteryBtn">Baterai</button>
+    <button class="ghost" id="logBtn">Log</button>
+    <button class="ghost" id="updateBtn">Update</button>
+  </div>
 </div>
 
 <div id="perm">
@@ -266,8 +271,16 @@
   var dot = document.getElementById('dot');
   var hint = document.getElementById('hint');
   var liveEl = null;
+  var liveLen = 0;
   var streamCtrl = null;
   var renderQueued = false;
+  var t0 = performance.now();
+
+  function mark(label) {
+    try {
+      if (hasBridge) Android.timing(label, Math.round(performance.now() - t0));
+    } catch (e) {}
+  }
 
   /* ---------- helpers ---------- */
 
@@ -381,7 +394,13 @@
   function liveNode() {
     var wrap = document.createElement('div');
     wrap.className = 'msg assistant';
-    wrap.innerHTML = '<div class="body"><div class="who">opencode</div>' + md(state.live ? state.live.text : '') + '</div>';
+    wrap.innerHTML = '<div class="body"><div class="who">opencode</div><div class="md live"></div></div>';
+    var body = wrap.querySelector('.md');
+    if (body) {
+      body.style.whiteSpace = 'pre-wrap';
+      body.textContent = state.live ? state.live.text : '';
+      liveLen = body.textContent.length;
+    }
     return wrap;
   }
 
@@ -440,7 +459,16 @@
     if (!state.live) return;
     if (!liveEl) { liveEl = liveNode(); log.appendChild(liveEl); }
     var body = liveEl.querySelector('.md');
-    if (body) body.outerHTML = md(state.live.text);
+    if (body) {
+      var t = state.live.text;
+      body.style.whiteSpace = 'pre-wrap';
+      if (t.length < liveLen) {
+        body.textContent = t;
+      } else if (t.length > liveLen) {
+        body.appendChild(document.createTextNode(t.slice(liveLen)));
+      }
+      liveLen = t.length;
+    }
     scrollBottom();
   }
 
@@ -456,6 +484,7 @@
     hint.textContent = 'Menyambung...';
     api('/api/info').then(function () {
       state.connected = true;
+      mark('server ready');
       dot.classList.add('on');
       hint.textContent = '';
       loadSessions().then(function () {
@@ -467,7 +496,12 @@
       state.connected = false;
       dot.classList.remove('on');
       hint.textContent = 'Server belum hidup.';
-      if (hasBridge && !setupTimer) startEmbedded();
+      if (hasBridge && !setupTimer) {
+        var canRead = true;
+        try { canRead = Android.hasStoragePermission(); } catch (e) {}
+        if (canRead) startEmbedded();
+        else showSetup('Izinkan akses file di dialog, lalu tekan Mulai.');
+      }
       else renderAll();
     });
   }
@@ -617,6 +651,7 @@
         method: 'POST',
         body: JSON.stringify(body)
       }).then(function () {
+        mark('prompt sent');
         hint.textContent = '';
         return loadMessages();
       }).catch(function (e) {
@@ -702,6 +737,7 @@
 
     if (t === 'session.text.delta') {
       if (!state.live) state.live = { text: '' };
+      if (!state.live.text) mark('first token');
       state.live.text += d.delta || '';
       scheduleLive();
       return;
@@ -714,6 +750,7 @@
 
     if (t === 'session.execution.succeeded' || t === 'session.execution.failed' ||
         t === 'session.execution.interrupted' || t === 'session.idle') {
+      mark('execution done');
       state.busy = false;
       sendBtn.disabled = false;
       setTimeout(function () { loadMessages(); loadSessions(); }, 250);
@@ -815,6 +852,25 @@
   });
   $('startServer').addEventListener('click', boot);
 
+  $('batteryBtn').addEventListener('click', function () {
+    if (hasBridge) { try { Android.requestBatteryExemption(); return; } catch (e) {} }
+    toast('Hanya di aplikasi Android');
+  });
+  $('logBtn').addEventListener('click', function () {
+    if (hasBridge) {
+      try {
+        var lg = Android.runtimeLog();
+        alert(lg ? lg.slice(-6000) : 'Log kosong');
+        return;
+      } catch (e) {}
+    }
+    toast('Hanya di aplikasi Android');
+  });
+  $('updateBtn').addEventListener('click', function () {
+    if (hasBridge) { try { Android.openReleases(); return; } catch (e) {} }
+    toast('Hanya di aplikasi Android');
+  });
+
   $('permOnce').addEventListener('click', function () { replyPerm('once'); });
   $('permAlways').addEventListener('click', function () { replyPerm('always'); });
   $('permReject').addEventListener('click', function () { replyPerm('reject'); });
@@ -834,6 +890,7 @@
   /* ---------- boot ---------- */
 
   function init() {
+    mark('ui init');
     state.base = (hasBridge ? Android.serverUrl() : '') || DEFAULT_URL;
     state.pw = (hasBridge ? Android.password() : 'testpw') || '';
     state.base = state.base.replace(/\/$/, '');

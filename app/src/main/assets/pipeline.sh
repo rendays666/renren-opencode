@@ -20,11 +20,18 @@ fi
 CONTAINERS="$PREFIX/var/lib/proot-distro/containers"
 if [ -d "$CONTAINERS/ubuntu" ]; then
   step 40 "Ubuntu sudah siap"
-elif [ -f "$HOME/rootfs.tar" ]; then
+elif [ -n "${ROOTFS_SRC:-}" ] || [ -f "$HOME/rootfs.tar" ]; then
   step 30 "Mengekstrak rootfs impor"
+  SRC="${ROOTFS_SRC:-$HOME/rootfs.tar}"
   mkdir -p "$CONTAINERS"
-  tar -xf "$HOME/rootfs.tar" -C "$CONTAINERS"
-  rm -f "$HOME/rootfs.tar"
+  rm -rf "$CONTAINERS"/.import-*
+  TMP="$CONTAINERS/.import-$$"
+  mkdir -p "$TMP"
+  tar -xf "$SRC" -C "$TMP"
+  rm -rf "$CONTAINERS/ubuntu"
+  mv "$TMP/ubuntu" "$CONTAINERS/ubuntu"
+  rm -rf "$TMP"
+  if [ -z "${ROOTFS_SRC:-}" ]; then rm -f "$HOME/rootfs.tar"; fi
   step 55 "Rootfs selesai diekstrak"
 else
   step 30 "Mengunduh Ubuntu"
@@ -33,13 +40,17 @@ else
 fi
 
 if [ ! -f "$HOME/.renren-oc" ]; then
-  step 60 "Memasang opencode"
-  proot-distro login ubuntu -- bash -lc '
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get update || true
-    apt-get install -y ca-certificates curl ttyd || true
-    curl -fsSL https://opencode.ai/install | bash
-  '
+  if proot-distro login ubuntu -- bash -lc 'test -x /root/.opencode/bin/opencode && command -v ttyd >/dev/null'; then
+    step 60 "opencode sudah ada"
+  else
+    step 60 "Memasang opencode"
+    proot-distro login ubuntu -- bash -lc '
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update || true
+      apt-get install -y ca-certificates curl ttyd || true
+      curl -fsSL https://opencode.ai/install | bash
+    '
+  fi
   touch "$HOME/.renren-oc"
 fi
 
