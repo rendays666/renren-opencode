@@ -13,6 +13,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 
 class MainActivity : Activity() {
@@ -28,6 +30,10 @@ class MainActivity : Activity() {
         }
         if (prefs.getString("terminalKey", null) == null) {
             prefs.edit().putString("terminalKey", UUID.randomUUID().toString().replace("-", "")).apply()
+        }
+        if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 7)
         }
 
         web = WebView(this)
@@ -122,6 +128,11 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 1002 && resultCode == RESULT_OK) {
+            val uri: Uri = data?.data ?: return
+            copyRootfs(uri)
+            return
+        }
         if (requestCode != 1001 || resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
 
@@ -152,6 +163,40 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun copyRootfs(uri: Uri) {
+        Thread {
+            try {
+                val dst = File(Bootstrap.home(this), "rootfs.tar")
+                dst.parentFile?.mkdirs()
+                val total = contentResolver.openAssetFileDescriptor(uri, "r")?.length ?: -1L
+                var copied = 0L
+                var last = -1
+                contentResolver.openInputStream(uri)!!.use { input ->
+                    FileOutputStream(dst).use { out ->
+                        val buf = ByteArray(1 shl 20)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            copied += n
+                            if (total > 0) {
+                                val pct = (copied * 100 / total).toInt()
+                                if (pct != last) {
+                                    last = pct
+                                    RuntimeService.setProgress(10 + pct * 28 / 100, "Mengimpor rootfs $pct%")
+                                }
+                            }
+                        }
+                    }
+                }
+                RuntimeService.setProgress(40, "Rootfs siap diimpor")
+                startForegroundService(Intent(this, RuntimeService::class.java))
+            } catch (e: Exception) {
+                runOnUiThread { toast("Gagal impor: ${e.message}") }
+            }
+        }.start()
+    }
+
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
@@ -175,6 +220,26 @@ class MainActivity : Activity() {
                 ""
             } catch (e: Exception) {
                 "Gagal menyalakan runtime: ${e.message}"
+            }
+        }
+
+        @JavascriptInterface fun runtimeProgress(): String =
+            RuntimeService.progress.toString() + "|" + RuntimeService.progressMsg
+
+        @JavascriptInterface fun hasImportFile(): Boolean =
+            Bootstrap.findImport(this@MainActivity) != null
+
+        @JavascriptInterface fun pickRootfs() {
+            runOnUiThread {
+                try {
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }
+                    startActivityForResult(i, 1002)
+                } catch (e: Exception) {
+                    toast("File picker tidak tersedia")
+                }
             }
         }
 

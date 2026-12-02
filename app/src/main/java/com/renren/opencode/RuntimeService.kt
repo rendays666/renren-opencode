@@ -15,6 +15,14 @@ class RuntimeService : Service() {
     companion object {
         @Volatile private var active = false
 
+        @Volatile var progress = 0
+        @Volatile var progressMsg = ""
+
+        fun setProgress(p: Int, m: String) {
+            progress = p.coerceIn(0, 100)
+            progressMsg = m
+        }
+
         fun logFile(ctx: Context): File = File(ctx.filesDir, "runtime.log")
 
         fun append(ctx: Context, line: String) {
@@ -71,11 +79,31 @@ class RuntimeService : Service() {
     private fun pipeline() {
         val ctx = this
         val log = { s: String -> append(ctx, s) }
+        val progress = { p: Int, m: String -> setProgress(p, m) }
         try {
-            if (!Bootstrap.ensure(ctx, log)) {
-                log("[gagal] runtime tidak siap")
+            if (!Bootstrap.ensure(ctx, log, progress)) {
+                progress(0, "Runtime gagal disiapkan")
                 return
             }
+
+            if (!Bootstrap.rootfsDir(ctx).exists()) {
+                val src = Bootstrap.findImport(ctx)
+                if (src != null) {
+                    progress(10, "Mengimpor rootfs")
+                    val dst = File(Bootstrap.home(ctx), "rootfs.tar")
+                    dst.parentFile?.mkdirs()
+                    val ok = Bootstrap.copyWithProgress(src, dst) { pct ->
+                        progress(10 + pct * 28 / 100, "Mengimpor rootfs $pct%")
+                    }
+                    if (!ok) {
+                        dst.delete()
+                        progress(0, "File impor tidak terbaca")
+                        return
+                    }
+                    log("import dari ${src.absolutePath}")
+                }
+            }
+
             val prefs = getSharedPreferences("renren", MODE_PRIVATE)
             val pw = prefs.getString("password", "") ?: ""
             val tk = prefs.getString("terminalKey", "") ?: ""
@@ -87,11 +115,11 @@ class RuntimeService : Service() {
 
             val prefix = Bootstrap.prefix(ctx)
             val pb = ProcessBuilder(File(prefix, "bin/bash").absolutePath, script.absolutePath)
-            pb.directory(home())
+            pb.directory(Bootstrap.home(ctx))
             pb.redirectErrorStream(true)
             val env = pb.environment()
             env.clear()
-            env["HOME"] = home().absolutePath
+            env["HOME"] = Bootstrap.home(ctx).absolutePath
             env["PREFIX"] = prefix.absolutePath
             env["TMPDIR"] = File(prefix, "tmp").absolutePath
             env["PATH"] = prefix.absolutePath + "/bin:/system/bin:/system/xbin"
@@ -102,14 +130,24 @@ class RuntimeService : Service() {
             env["LANG"] = "en_US.UTF-8"
 
             val p = pb.start()
-            p.inputStream.bufferedReader().forEachLine { log(it) }
+            p.inputStream.bufferedReader().forEachLine { line ->
+                if (line.startsWith("@@P ")) {
+                    val rest = line.substring(4).trim()
+                    val idx = rest.indexOf(' ')
+                    if (idx > 0) {
+                        val num = rest.substring(0, idx).toIntOrNull() ?: 0
+                        setProgress(num, rest.substring(idx + 1))
+                    }
+                } else {
+                    log(line)
+                }
+            }
             log("[proses selesai kode=${p.waitFor()}]")
         } catch (e: Exception) {
             log("[error] ${e.message}")
+            progress(0, "Error: ${e.message}")
         } finally {
             active = false
         }
     }
-
-    private fun home(): File = Bootstrap.home(this)
 }

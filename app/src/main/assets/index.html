@@ -157,12 +157,15 @@
   #setup.show { display: flex; }
   #setup h2 { margin: 4px 0 4px; font-size: 18px; }
   #setupMsg { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  .bar { height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  #setupFill { height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .3s ease; }
+  #setupPct { font-size: 12px; color: var(--muted); margin: 6px 0 12px; }
   #setupLog {
     flex: 1; overflow: auto; background: #1f1e1d; color: #e8e4dc;
-    border-radius: 12px; padding: 10px; margin: 0;
+    border-radius: 12px; padding: 10px; margin: 10px 0 0;
     font: 11px/1.5 ui-monospace, SFMono-Regular, monospace; white-space: pre-wrap;
   }
-  #setup .actions { display: flex; gap: 8px; margin-top: 10px; }
+  #setup .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 </style>
 </head>
 <body>
@@ -227,10 +230,14 @@
 <div id="setup">
   <h2>Menyiapkan Renren OpenCode</h2>
   <div id="setupMsg">Pertama kali butuh beberapa menit dan koneksi internet.</div>
-  <pre id="setupLog"></pre>
+  <div class="bar"><div id="setupFill"></div></div>
+  <div id="setupPct">0%</div>
   <div class="actions">
-    <button class="primary" id="setupStart">Mulai / Coba lagi</button>
+    <button class="primary" id="setupStart">Mulai</button>
+    <button class="ghost" id="pickRootfs">Impor file</button>
+    <button class="ghost" id="toggleLog">Log</button>
   </div>
+  <pre id="setupLog" hidden></pre>
 </div>
 
 <script>
@@ -476,9 +483,21 @@
     $('setup').classList.remove('show');
   }
 
+  function setProgress(p, msg) {
+    p = Math.max(0, Math.min(100, p || 0));
+    $('setupFill').style.width = p + '%';
+    $('setupPct').textContent = p + '%' + (msg ? ' · ' + msg : '');
+    if (msg) $('setupMsg').textContent = msg;
+  }
+
   function startEmbedded() {
     if (!hasBridge) { toast('Hanya tersedia di aplikasi Android'); return; }
     showSetup('Menyiapkan runtime...');
+    if (hasBridge) {
+      try {
+        if (Android.hasImportFile()) $('setupMsg').textContent = 'File impor ditemukan, memakai data lama.';
+      } catch (e) {}
+    }
     try {
       var err = Android.startRuntime();
       if (err) $('setupMsg').textContent = err;
@@ -488,16 +507,21 @@
     if (setupTimer) clearInterval(setupTimer);
     setupTimer = setInterval(function () {
       try {
-        var lg = Android.runtimeLog();
+        var pr = String(Android.runtimeProgress() || '0|').split('|');
+        setProgress(parseInt(pr[0], 10) || 0, pr[1] || '');
         var box = $('setupLog');
-        if (lg && lg !== box.textContent) {
-          box.textContent = lg;
-          box.scrollTop = box.scrollHeight;
+        if (!box.hidden) {
+          var lg = Android.runtimeLog();
+          if (lg && lg !== box.textContent) {
+            box.textContent = lg;
+            box.scrollTop = box.scrollHeight;
+          }
         }
       } catch (e) {}
       api('/api/info').then(function () {
         clearInterval(setupTimer);
         setupTimer = null;
+        setProgress(100, 'Siap');
         hideSetup();
         connect();
       }).catch(function () {});
@@ -795,6 +819,17 @@
   $('permAlways').addEventListener('click', function () { replyPerm('always'); });
   $('permReject').addEventListener('click', function () { replyPerm('reject'); });
   $('setupStart').addEventListener('click', function () { startEmbedded(); });
+  $('pickRootfs').addEventListener('click', function () {
+    if (hasBridge) { try { Android.pickRootfs(); return; } catch (e) {} }
+    toast('Hanya di aplikasi Android');
+  });
+  $('toggleLog').addEventListener('click', function () {
+    var box = $('setupLog');
+    box.hidden = !box.hidden;
+    if (!box.hidden) {
+      try { box.textContent = Android.runtimeLog(); box.scrollTop = box.scrollHeight; } catch (e) {}
+    }
+  });
 
   /* ---------- boot ---------- */
 

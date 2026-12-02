@@ -21,11 +21,23 @@ tanpa mengganggu Termux yang sudah terpasang.
 
 ## Pertama kali buka
 
-1. Buka aplikasi. Runtime disiapkan otomatis, log tampil di layar.
-2. Unduhan pertama: paket Termux, rootfs Ubuntu, lalu opencode.
-3. Setelah server hidup, chat siap dipakai.
+1. Buka aplikasi. Runtime disiapkan otomatis, progres tampil dalam persen.
+2. Kalau sudah ada rootfs lama, aplikasi memakainya — tidak mengunduh Ubuntu/opencode lagi.
+3. Kalau belum, unduhan pertama: paket Termux, rootfs Ubuntu, lalu opencode.
 
-APK ~35 MB. Unduhan pertama ~150 MB.
+APK ~35 MB.
+
+### Memakai rootfs yang sudah ada (opsional, hemat ~140 MB)
+
+Sekali di Termux yang lama:
+
+```sh
+tar -C $PREFIX/var/lib/proot-distro/containers -cf /sdcard/Download/renren-rootfs.tar ubuntu
+```
+
+Lalu buka aplikasi. Kalau file tidak terdeteksi, tekan **Impor file** dan pilih
+`renren-rootfs.tar` dari folder Download. opencode, login model, config, dan
+riwayat sesi ikut terbawa.
 
 ## Batasan
 
