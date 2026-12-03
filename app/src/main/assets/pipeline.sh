@@ -6,6 +6,16 @@ export PREFIX="$PREFIX"
 mkdir -p "$HOME" "$PREFIX/tmp"
 cd "$HOME"
 
+# proot-distro mendeteksi Termux dari env TERMUX__*. Tanpa ini ia menganggap
+# host ini Linux biasa: container disimpan di ~/.local/share dan proot jalan
+# tanpa --link2symlink/--sysvipc, sehingga dpkg gagal ("unable to make backup
+# link ... Permission denied") dan Ubuntu terunduh ulang setiap kali.
+export TERMUX_APP__PACKAGE_NAME=com.renren
+export TERMUX__PREFIX="$PREFIX"
+export TERMUX__HOME="$HOME"
+export TERMUX_APP__DATA_DIR="$(dirname "$PREFIX")"
+export TERMUX_APP__APP_VERSION_NAME="${TERMUX_APP__APP_VERSION_NAME:-2.0}"
+
 step() { echo "@@P $1 $2"; }
 say() { echo "==> $*"; }
 
@@ -98,6 +108,19 @@ if [ ! -f "$HOME/.renren-apt" ]; then
 fi
 
 CONTAINERS="$PREFIX/var/lib/proot-distro/containers"
+OLD_CONTAINERS="$HOME/.local/share/proot-distro/containers"
+
+# Build lama salah mendeteksi Termux dan menaruh container di ~/.local/share.
+# Pindahkan sekali supaya tidak perlu unduh Ubuntu lagi. Aman karena build lama
+# juga tidak memakai --link2symlink, jadi tidak ada symlink .l2s yang rusak.
+if [ ! -d "$CONTAINERS/ubuntu" ] && [ -d "$OLD_CONTAINERS/ubuntu" ] &&
+   [ ! -e "$OLD_CONTAINERS/ubuntu/rootfs/.l2s" ]; then
+  step 25 "Memindahkan Ubuntu lama"
+  mkdir -p "$CONTAINERS"
+  mv "$OLD_CONTAINERS/ubuntu" "$CONTAINERS/ubuntu"
+  rmdir "$OLD_CONTAINERS" 2>/dev/null || true
+fi
+
 if [ -d "$CONTAINERS/ubuntu" ]; then
   step 40 "Ubuntu sudah siap"
 elif [ -n "${ROOTFS_SRC:-}" ] || [ -f "$HOME/rootfs.tar" ]; then
@@ -119,20 +142,31 @@ else
   step 55 "Ubuntu terpasang"
 fi
 
-if [ ! -f "$HOME/.renren-oc" ]; then
-  if proot-distro login ubuntu -- bash -lc 'test -x /root/.opencode/bin/opencode && command -v ttyd >/dev/null'; then
-    step 60 "opencode sudah ada"
-  else
-    step 60 "Memasang opencode"
-    proot-distro login ubuntu -- bash -lc '
-      export DEBIAN_FRONTEND=noninteractive
-      apt-get update || true
-      apt-get install -y ca-certificates curl ttyd || true
-      curl -fsSL https://opencode.ai/install | bash
-    '
-  fi
-  touch "$HOME/.renren-oc"
+if ! proot-distro login ubuntu -- bash -lc '
+      test -x /root/.opencode/bin/opencode && command -v ttyd >/dev/null
+    '; then
+  step 62 "Memasang paket Ubuntu"
+  proot-distro login ubuntu -- bash -lc '
+    set -e
+    export DEBIAN_FRONTEND=noninteractive
+    dpkg --configure -a || true
+    apt-get -f install -y || true
+    apt-get update
+    apt-get install -y ca-certificates curl ttyd
+  '
+
+  step 78 "Memasang opencode"
+  proot-distro login ubuntu -- bash -lc '
+    set -e
+    f=$(mktemp)
+    curl -fsSL https://opencode.ai/install -o "$f"
+    bash "$f" --no-modify-path
+    rm -f "$f"
+    test -x /root/.opencode/bin/opencode
+  '
+  step 88 "opencode terpasang"
 fi
+rm -f "$HOME/.renren-oc"
 
 step 95 "Menjalankan server opencode"
 exec proot-distro login ubuntu -- bash -lc '

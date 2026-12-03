@@ -122,6 +122,13 @@ class RuntimeService : Service() {
             env["ANDROID_ROOT"] = "/system"
             env["TERM"] = "xterm-256color"
             env["LANG"] = "en_US.UTF-8"
+            // proot-distro hanya mengaktifkan --link2symlink/--sysvipc dan
+            // memakai $PREFIX/var/lib bila mengenali dirinya sebagai Termux.
+            env["TERMUX_APP__PACKAGE_NAME"] = "com.renren"
+            env["TERMUX__PREFIX"] = prefix.absolutePath
+            env["TERMUX__HOME"] = Bootstrap.home(ctx).absolutePath
+            env["TERMUX_APP__DATA_DIR"] = applicationInfo.dataDir
+            env["TERMUX_APP__APP_VERSION_NAME"] = "2.0"
             if (importSrc != null) env["ROOTFS_SRC"] = importSrc.absolutePath
 
             log("[timing] process start ${elapsed()}ms")
@@ -138,7 +145,11 @@ class RuntimeService : Service() {
                     log(line)
                 }
             }
-            log("[proses selesai kode=${p.waitFor()}]")
+            val code = p.waitFor()
+            log("[proses selesai kode=$code]")
+            if (code != 0) {
+                setProgress(0, "Gagal (kode $code) — buka Log")
+            }
         } catch (e: Exception) {
             log("[error] ${e.message}")
             progress(0, "Error: ${e.message}")
