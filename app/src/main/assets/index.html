@@ -671,7 +671,7 @@
       var files = state.atts.map(function (a) {
         return { uri: a.dataUrl, name: a.name };
       });
-      var body = { text: text, files: files };
+      var body = { prompt: { text: text, files: files } };
       state.busy = true;
       sendBtn.disabled = true;
       hint.textContent = 'Mengirim...';
@@ -771,7 +771,12 @@
 
     if (d.sessionID && state.current && d.sessionID !== state.current) return;
 
-    if (t === 'session.text.delta') {
+    if (t === 'session.next.text.started') {
+      if (!state.live) state.live = { text: '' };
+      return;
+    }
+
+    if (t === 'session.next.text.delta') {
       if (!state.live) state.live = { text: '' };
       if (!state.live.text) mark('first token');
       state.live.text += d.delta || '';
@@ -779,27 +784,33 @@
       return;
     }
 
-    if (t === 'session.text.started') {
+    if (t === 'session.next.text.ended') {
       if (!state.live) state.live = { text: '' };
+      state.live.text = d.text || state.live.text;
+      scheduleLive();
       return;
     }
 
-    if (t === 'session.execution.succeeded' || t === 'session.execution.failed' ||
-        t === 'session.execution.interrupted' || t === 'session.idle') {
+    if (t === 'session.next.step.ended' || t === 'session.next.step.failed') {
       mark('execution done');
       state.busy = false;
       sendBtn.disabled = false;
+      if (t === 'session.next.step.failed') {
+        hint.textContent = 'Gagal: ' + ((d.error && d.error.message) || 'kesalahan server');
+      }
+      state.live = null;
+      liveEl = null;
       setTimeout(function () { loadMessages(); loadSessions(); }, 250);
       return;
     }
 
-    if (t === 'permission.asked') {
+    if (t === 'permission.asked' || t === 'permission.v2.asked') {
       showPerm(d);
       return;
     }
 
-    if (t === 'session.tool.called') {
-      hint.textContent = '⚙ ' + (d.name || d.action || 'tool');
+    if (t === 'session.next.tool.called') {
+      hint.textContent = '⚙ ' + (d.tool || 'tool');
       return;
     }
   }
@@ -820,9 +831,9 @@
     var d = pendingPerm;
     pendingPerm = null;
     $('perm').classList.remove('show');
-    api('/api/session/' + d.sessionID + '/permission/' + d.id + '/reply', {
+    api('/api/session/' + d.sessionID + '/permission/' + (d.id || d.requestID) + '/reply', {
       method: 'POST',
-      body: JSON.stringify({ decision: decision })
+      body: JSON.stringify({ reply: decision })
     }).catch(function (e) { toast('Gagal menjawab izin: ' + e.message); });
   }
 
