@@ -9,6 +9,86 @@ cd "$HOME"
 step() { echo "@@P $1 $2"; }
 say() { echo "==> $*"; }
 
+# Paket repo Termux berisi path /data/data/com.termux, jadi dpkg asli tidak bisa
+# mengekstraknya di prefix com.renren. Wrapper ini menulis ulang .deb sebelum unpack.
+setup_dpkg() {
+  local real="$PREFIX/bin/dpkg.real"
+  if [ ! -x "$real" ] && [ -f "$PREFIX/bin/dpkg" ]; then
+    "$PREFIX/bin/dpkg-divert" --package renren-dpkg-wrapper --add --rename \
+      --divert "$real" "$PREFIX/bin/dpkg" >/dev/null 2>&1 || true
+    if [ ! -x "$real" ] && [ -f "$PREFIX/bin/dpkg" ]; then mv -f "$PREFIX/bin/dpkg" "$real"; fi
+  fi
+  cat > "$PREFIX/bin/dpkg" <<'DPKG_WRAPPER'
+#!/data/data/com.renren/files/usr/bin/bash
+set -u
+PREFIX="${PREFIX:-/data/data/com.renren/files/usr}"
+PATH="$PREFIX/bin:$PATH"
+OLD=com.termux
+NEW=com.renren
+REAL="$PREFIX/bin/dpkg.real"
+
+rewrite_deb() {
+  local deb="$1" tmp l t s
+  tmp=$(mktemp -d "$PREFIX/tmp/dpkg-rw.XXXXXX") || return 1
+  if ! "$PREFIX/bin/dpkg-deb" -R "$deb" "$tmp/pkg"; then rm -rf "$tmp"; return 1; fi
+  if [ -d "$tmp/pkg/data/data/$OLD" ]; then
+    mv "$tmp/pkg/data/data/$OLD" "$tmp/pkg/data/data/$NEW"
+  fi
+  grep -rlZ --binary-files=text -F "/data/data/$OLD" "$tmp/pkg" 2>/dev/null \
+    | xargs -0 -r sed -i "s|/data/data/com\.termux|/data/data/com.renren|g"
+  while IFS= read -r -d '' l; do
+    t=$(readlink "$l" 2>/dev/null) || continue
+    case "$t" in *"$OLD"*) ln -snf "${t//$OLD/$NEW}" "$l" ;; esac
+  done < <(find "$tmp/pkg" -type l -print0)
+  for s in preinst postinst prerm postrm config triggers; do
+    [ -f "$tmp/pkg/DEBIAN/$s" ] && chmod 0755 "$tmp/pkg/DEBIAN/$s"
+  done
+  if ! "$PREFIX/bin/dpkg-deb" -b "$tmp/pkg" "$tmp/out.deb" >/dev/null 2>&1; then
+    rm -rf "$tmp"; return 1
+  fi
+  echo "$tmp/out.deb"
+}
+
+install=0
+recursive=0
+for a in "$@"; do
+  case "$a" in
+    --unpack|--install|-i|--extract|-x) install=1 ;;
+    --recursive|-R) recursive=1 ;;
+  esac
+done
+
+args=("$@")
+replaced=()
+if [ "$install" = 1 ]; then
+  for i in "${!args[@]}"; do
+    a="${args[$i]}"
+    if [ -f "$a" ] && [ "${a##*.}" = "deb" ]; then
+      if out=$(rewrite_deb "$a"); then
+        args[$i]="$out"
+        replaced+=("$(dirname "$out")")
+      fi
+    elif [ "$recursive" = 1 ] && [ -d "$a" ]; then
+      for d in "$a"/*.deb; do
+        [ -f "$d" ] || continue
+        if out=$(rewrite_deb "$d"); then
+          mv -f "$out" "$d"
+          rm -rf "$(dirname "$out")"
+        fi
+      done
+    fi
+  done
+fi
+
+"$REAL" "${args[@]}"
+rc=$?
+for d in "${replaced[@]}"; do rm -rf "$d"; done
+exit $rc
+DPKG_WRAPPER
+  chmod 755 "$PREFIX/bin/dpkg"
+}
+setup_dpkg
+
 step 10 "Memeriksa paket"
 if [ ! -f "$HOME/.renren-apt" ]; then
   yes | pkg update -y || true

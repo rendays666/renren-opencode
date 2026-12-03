@@ -19,6 +19,9 @@ Bootstrap Termux resmi memakai path `/data/data/com.termux/files/usr`. Script
 aman untuk binary ELF) saat build, jadi binary Termux berjalan di package ini
 tanpa mengganggu Termux yang sudah terpasang.
 
+Paket yang dipasang lewat `pkg`/`apt` juga ditulis ulang sebelum unpack oleh
+wrapper `dpkg`, karena arsip repo Termux menyimpan path `com.termux` di dalamnya.
+
 ## Pertama kali buka
 
 1. Buka aplikasi. Runtime disiapkan otomatis, progres tampil dalam persen.
